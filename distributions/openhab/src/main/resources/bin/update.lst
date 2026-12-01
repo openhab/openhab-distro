@@ -227,6 +227,7 @@ ALERT;Millheat Binding: The binding has been rebuilt against Mill's replacement 
 ALERT;SmartThings Binding: The binding has been replaced with a local OCF implementation (no longer using the cloud API). All existing Things must be deleted and newly created, and Item channel links must be relinked. Not all previously supported devices may still be supported.
 ALERT;Teslascope Binding: Apikey authentication is no longer supported. Please update your configuration to use a PAT (Personal Access Token).
 ALERT;VolvoOnCall Binding: Due to Volvo security changes, this add-on does not work anymore and has been removed. Use new VolvoCars binding instead.
+ALERT;Xiaomi Wifi devices (Mi IO) Binding: Many channels have been renamed, changed or removed. Items linked to renamed or removed channels must be linked again, and some Items need another Item type. See https://community.openhab.org/t/xiaomi-mi-io-binding-channel-changes-in-openhab-5-3/171131 for the list of changes by device.
 ALERT;Z-Way Binding: This add-on has been removed, as its Z-Way library is not compatible with Jetty 12. Use the Z-Wave binding or the Z-Wave JS binding instead.
 
 [[PRE]]
