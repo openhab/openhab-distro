@@ -216,6 +216,7 @@
         <artifactId>karaf-maven-plugin</artifactId>
         <configuration>
           <javase>${oh.java.version}</javase>
+          <featuresProcessing>${project.basedir}/src/main/karaf/org.apache.karaf.features.xml</featuresProcessing>
           <installedFeatures>
             <feature>wrapper</feature>
           </installedFeatures>

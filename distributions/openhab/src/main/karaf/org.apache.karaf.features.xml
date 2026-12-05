@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<featuresProcessing xmlns="http://karaf.apache.org/xmlns/features-processing/v1.0.0">
+  <bundleReplacements>
+    <!-- Karaf 4.5.0 does not close the console session when the SSH channel closes, so a disconnect while a command
+      runs leaves a console thread behind that waits forever or spins at 100% CPU, see
+      https://github.com/openhab/openhab-core/issues/6069 and https://github.com/apache/karaf/issues/3185.
+      Remove once Karaf is upgraded to a release with the fix. -->
+    <bundle originalUri="mvn:org.apache.karaf.shell/org.apache.karaf.shell.ssh/4.5.0"
+      replacement="mvn:org.openhab.util/org.apache.karaf.shell.ssh/4.5.0.1" mode="maven"/>
+  </bundleReplacements>
+</featuresProcessing>
