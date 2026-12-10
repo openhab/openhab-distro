@@ -133,114 +133,6 @@ download(){
   fi
 }
 
-runCommand() {
-    string="$1"
-    string="$(echo "$string" | sed "s:\$OPENHAB_USERDATA:${OPENHAB_USERDATA:?}:g")"
-    string="$(echo "$string" | sed "s:\$OPENHAB_CONF:${OPENHAB_CONF:?}:g")"
-    string="$(echo "$string" | sed "s:\$OPENHAB_HOME:${WorkingDir:?}:g")"
-
-    command="$(echo "$string" | awk -F';' '{print $1}')"
-    param1="$(echo "$string" | awk -F';' '{print $2}')"
-    param2="$(echo "$string" | awk -F';' '{print $3}')"
-    param3="$(echo "$string" | awk -F';' '{print $4}')"
-
-    case $command in
-    'DEFAULT')
-      # Just rename the file, the update process adds back the new version
-      echo "  Adding '.bak' to $param1"
-      mv "$param1" "$param1.bak"
-    ;;
-    'DELETE')
-      # We should be strict and specific here, i.e only delete one file.
-      if [ -f "$param1" ]; then
-        echo "  Deleting File: $param1"
-        rm -f "$param1"
-      fi
-    ;;
-    'DELETEDIR')
-      # We should be strict and specific here, i.e only delete one directory.
-      if [ -d "$param1" ]; then
-        echo "  Deleting Directory: $param1"
-        rm -rf "$param1"
-      fi
-    ;;
-    'MOVE')
-      echo "  Moving:   From $param1 to $param2"
-      fileDir=$(dirname "$param2")
-      # Create directory with same ownership as file
-      if [ ! -d fileDir ]; then
-        mkdir -p "$fileDir"
-        prevUserGroup=$(ls -ld "$param1" | awk '{print $3 ":" $4}')
-        chown -R "$prevUserGroup" "$fileDir"
-      fi
-      mv "$param1" "$param2"
-    ;;
-    'REPLACE')
-      # Avoid error if file does not exist
-      if [ -f "$param3" ]; then
-        echo "  Replacing: String $param1 to $param2 in file $param3"
-        sed -i'.bak' -e "s:$param1:$param2:g" "$param3"
-      fi
-    ;;
-    'NOTE')  printf '  \033[32mNote:\033[m     %s\n' "$param1";;
-    'ALERT') printf '  \033[31mWarning:\033[m  %s\n' "$param1";;
-    esac
-}
-
-getVersionNumber() {
-  firstPart="$(echo "$1" | awk -F'.' '{print $1}')"
-  secondPart="$(echo "$1" | awk -F'.' '{print $2}')"
-  thirdPart="$(echo "$1" | awk -F'.' '{print $3}')"
-  thirdPart="${thirdPart%%-*}"
-  echo $((firstPart*10000+secondPart*100+thirdPart))
-}
-
-scanVersioningList() {
-  Section="$1"
-  VersionMessage="$2"
-  InSection=false
-  InNewVersion=false
-
-  ## Read the file line by line.
-  while IFS= read -r Line
-  do
-    case $Line in
-    '')
-      continue
-    ;;
-    ## Flag to run the relevant [[section]] only.
-    "[[$Section]]")
-      InSection=true
-    ;;
-    ## Stop reading the file if another [[section]] starts.
-    "[["*"]]")
-      if $InSection; then
-        break
-      fi
-    ;;
-    ## Detect the [version] and execute the line if relevant.
-    '['*'.'*'.'*']')
-      if $InSection; then
-        LineVersion="$(echo "$Line" | awk -F'[][]' '{print $2}')"
-        LineVersionNumber=$(getVersionNumber "$LineVersion")
-        if [ "$CurrentVersionNumber" -lt "$LineVersionNumber" ]; then
-          InNewVersion=true
-          echo ""
-          echo "$VersionMessage $LineVersion:"
-        else
-          InNewVersion=false
-        fi
-      fi
-    ;;
-    *)
-      if $InSection && $InNewVersion; then
-        runCommand "$Line"
-      fi
-    ;;
-    esac
-  done < "$TempDir/$transferFile"
-}
-
 echo "                                         "
 echo "#########################################"
 echo "        openHAB 5.x update script        "
@@ -256,11 +148,22 @@ setup "$SpecifiedVersion" "$SpecifiedDir"
 
 download "$SkipModifier"
 
+## Load the update functions of the version being installed.
+## An older update script only extracts this script from the archive, so extract the functions as well.
+if unzip -qp "$OutputFile" runtime/bin/update-functions > "$TempDir/update-functions" 2>/dev/null; then
+  # shellcheck source=update-functions
+  . "$TempDir/update-functions"
+elif [ -f "$(dirname "$0")/update-functions" ]; then
+  # shellcheck source=update-functions
+  . "$(dirname "$0")/update-functions"
+else
+  echo "Update functions not found, exiting..." >&2
+  exit 1
+fi
+## Directory substituted for $OPENHAB_HOME in the update tasks
+OPENHAB_HOME="$WorkingDir"
+
 transferFile="update.lst"
-CurrentVersionNumber=$(getVersionNumber "$CurrentVersion")
-case $CurrentVersion in
-  *"-"* | *"."*"."*"."*) CurrentVersionNumber=$((CurrentVersionNumber-1));;
-esac
 
 
 ## Go through a list of transitional commands that are stored in the update archive.
@@ -273,7 +176,7 @@ unzip -qp "$OutputFile" "runtime/bin/$transferFile" > "$TempDir/$transferFile" |
 ## Notify the user of important changes first
 echo "The script will attempt to update openHAB to version $OHVersion"
 printf 'Please read the following \033[32mnotes\033[m and \033[31mwarnings\033[m:\n'
-scanVersioningList "MSG" "Important notes for version"
+oh_run_tasks "$TempDir/$transferFile" MSG "$CurrentVersion" "Important notes for version"
 
 if [ -z "$OPENHAB_NONINTERACT" ]; then
   printf '\nIs this okay? [y/N]: '
@@ -294,7 +197,7 @@ FileOwner=$(ls -ld "$OPENHAB_USERDATA" | awk '{print $3}')
 FileGroup=$(ls -ld "$OPENHAB_USERDATA" | awk '{print $4}')
 
 ## Perform version specific pre-update commands
-scanVersioningList "PRE" "Performing pre-update tasks for version"
+oh_run_tasks "$TempDir/$transferFile" PRE "$CurrentVersion" "Performing pre-update tasks for version"
 
 ## Remove only the files that are to be replaced.
 echo ""
@@ -319,9 +222,7 @@ done < "$TempDir/filelist.lst"
 
 ## Clearing the cache and tmp folders is necessary for upgrade.
 echo "Clearing cache..."
-rm -rf "${OPENHAB_USERDATA:?}/cache"
-rm -rf "${OPENHAB_USERDATA:?}/tmp"
-rm -rf "${OPENHAB_USERDATA:?}/marketplace"
+oh_clear_cache
 
 ## Unzip the downloaded folder into openHAB's directory WITHOUT replacing any existing files.
 echo "Updating openHAB..."
@@ -334,7 +235,7 @@ unzip -nq "$OutputFile" -d "$WorkingDir/" || {
 }
 
 ## Perform version specific post-update commands
-scanVersioningList "POST" "Performing post-update tasks for version"
+oh_run_tasks "$TempDir/$transferFile" POST "$CurrentVersion" "Performing post-update tasks for version"
 
 ## If there's an existing addons file, we need to replace it with the correct version.
 AddonsFile="$WorkingDir/addons/openhab-addons-$CurrentVersion.kar"
@@ -357,9 +258,7 @@ chown -R "$FileOwner:$FileGroup" "$WorkingDir"
 
 ## Start the upgrade tool
 echo "Starting JSON database update..."
-export OPENHAB_USERDATA="$OPENHAB_USERDATA"
-export OPENHAB_CONF="$OPENHAB_CONF"
-java -jar "$WorkingDir/runtime/bin/upgradetool.jar" || {
+oh_run_upgradetool "$WorkingDir/runtime/bin/upgradetool.jar" || {
   echo "Update tool failed, please check the openHAB website (www.openhab.org) for manual update instructions." >&2
   exit 1
 }
