@@ -252,9 +252,6 @@ DEFAULT;$OPENHAB_USERDATA/etc/log4j2.xml
 [4.0.2]
 DEFAULT;$OPENHAB_USERDATA/etc/log4j2.xml
 
-[5.3.0]
-DEFAULT;$OPENHAB_USERDATA/etc/log4j2.xml
-
 [[POST]]
 [2.3.0]
 DELETE;$OPENHAB_USERDATA/etc/org.openhab.addons.cfg
