@@ -75,6 +75,23 @@
     <spotless.eclipse.wtp.version>4.21.0</spotless.eclipse.wtp.version>
   </properties>
 
+  <repositories>
+    <!-- Add-ons from separate repositories (e.g. zigbee) may use a milestone parent POM, which is published
+      only to libs-milestone. Artifactory strips the repositories declared in deployed POMs, so add it here. -->
+    <repository>
+      <releases>
+        <enabled>true</enabled>
+        <updatePolicy>never</updatePolicy>
+      </releases>
+      <snapshots>
+        <enabled>false</enabled>
+      </snapshots>
+      <id>openhab-milestone</id>
+      <name>openHAB Milestone Repository</name>
+      <url>${oh.repo.releaseBaseUrl}/libs-milestone</url>
+    </repository>
+  </repositories>
+
   <pluginRepositories>
     <pluginRepository>
       <releases>
