@@ -7,5 +7,11 @@
       Remove once Karaf is upgraded to a release with the fix. -->
     <bundle originalUri="mvn:org.apache.karaf.shell/org.apache.karaf.shell.ssh/4.5.0"
       replacement="mvn:org.openhab.util/org.apache.karaf.shell.ssh/4.5.0.1" mode="maven"/>
+    <!-- FileInstall 3.7.4 embeds a felix-utils that does not read the ( ... ) list syntax it writes itself, so a
+      configuration file containing a list is read back as plain text, with quotes and type prefixes in the values,
+      see https://github.com/openhab/openhab-core/issues/6127. 3.7.6 embeds a fixed felix-utils (FELIX-6687).
+      Remove once Karaf is upgraded to a release with FileInstall 3.7.6 or later. -->
+    <bundle originalUri="mvn:org.apache.felix/org.apache.felix.fileinstall/3.7.4"
+      replacement="mvn:org.apache.felix/org.apache.felix.fileinstall/3.7.6" mode="maven"/>
   </bundleReplacements>
 </featuresProcessing>
