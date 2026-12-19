@@ -1,0 +1,230 @@
+#!/bin/sh
+# shellcheck shell=sh
+
+###########################################################################
+# Functions to migrate openHAB's configuration and userdata to a new version.
+#
+# This file is sourced by the update and update-userdata scripts.
+# Packagers can source it to apply the tasks of update.lst the same way.
+#
+# The functions use these variables:
+#   OPENHAB_HOME, OPENHAB_CONF, OPENHAB_USERDATA
+#                the openHAB directories, substituted in update.lst
+#   JAVA_HOME    optional: Java installation for the upgrade tool
+#
+# NOTE: changes in the update tasks should be reflected in update.ps1 as well
+###########################################################################
+
+# POSIX sh has no local variables, so all internal variables are prefixed with oh_.
+
+oh_use_color() {
+  [ -t 1 ] && [ -z "${NO_COLOR:-}" ]
+}
+
+oh_note() {
+  if oh_use_color; then
+    printf '  \033[32mNote:\033[m     %s\n' "$1"
+  else
+    printf '  Note:     %s\n' "$1"
+  fi
+}
+
+oh_alert() {
+  if oh_use_color; then
+    printf '  \033[31mWarning:\033[m  %s\n' "$1"
+  else
+    printf '  Warning:  %s\n' "$1"
+  fi
+}
+
+# Prints the openHAB version from the given version.properties file, if it exists.
+oh_read_version() {
+  if [ -f "$1" ]; then
+    awk -F: '/^openhab-distro[ \t]*:/ { gsub(/[ \t\r]/, "", $2); print $2; exit }' "$1"
+  fi
+}
+
+# Prints major * 10000 + minor * 100 + patch for the given version,
+# ignoring suffixes like -SNAPSHOT or .M1.
+oh_version_number() {
+  echo "$1" | awk -F. '{ print ($1 + 0) * 10000 + ($2 + 0) * 100 + ($3 + 0) }'
+}
+
+# Prints the number to compare the [x.y.z] sections of update.lst against for the installed version.
+# Pre-releases (SNAPSHOTs, milestones and release candidates) are lowered by one,
+# so the tasks of their release version are still run on the update to it.
+oh_installed_version_number() {
+  oh_number=$(oh_version_number "$1")
+  case $1 in
+    *-* | *.*.*.*) oh_number=$((oh_number - 1)) ;;
+  esac
+  echo "$oh_number"
+}
+
+# Prints the first argument with all occurrences of the second replaced by the third.
+oh_replace_all() {
+  oh_rest=$1
+  oh_result=
+  while :; do
+    case $oh_rest in
+      *"$2"*)
+        oh_result=$oh_result${oh_rest%%"$2"*}$3
+        oh_rest=${oh_rest#*"$2"}
+        ;;
+      *) break ;;
+    esac
+  done
+  printf '%s\n' "$oh_result$oh_rest"
+}
+
+# Runs a task from update.lst in the format CMD;PARAM1[;PARAM2][;PARAM3].
+# Runs in a subshell, so the changes to IFS and globbing stay local.
+# shellcheck disable=SC2016 # the $OPENHAB_* placeholders are replaced literally
+oh_run_task() (
+  oh_line=$(oh_replace_all "$1" '$OPENHAB_USERDATA' "$OPENHAB_USERDATA")
+  oh_line=$(oh_replace_all "$oh_line" '$OPENHAB_CONF' "$OPENHAB_CONF")
+  oh_line=$(oh_replace_all "$oh_line" '$OPENHAB_HOME' "$OPENHAB_HOME")
+
+  set -f
+  IFS=';'
+  # shellcheck disable=SC2086 # split the task into its fields
+  set -- $oh_line
+
+  case ${1:-} in
+    'DEFAULT')
+      # Just rename the file, the new default file is added back with the missing files of the new version
+      if [ -e "$2" ]; then
+        echo "  Adding '.bak' to $2"
+        mv "$2" "$2.bak"
+      fi
+      ;;
+    'DELETE')
+      # We should be strict and specific here, i.e only delete one file.
+      if [ -f "$2" ]; then
+        echo "  Deleting File: $2"
+        rm -f "$2"
+      fi
+      ;;
+    'DELETEDIR')
+      # We should be strict and specific here, i.e only delete one directory.
+      if [ -d "$2" ]; then
+        echo "  Deleting Directory: $2"
+        rm -rf "$2"
+      fi
+      ;;
+    'MOVE')
+      if [ -e "$2" ]; then
+        echo "  Moving:   From $2 to $3"
+        oh_dir=$(dirname "$3")
+        if [ ! -d "$oh_dir" ]; then
+          mkdir -p "$oh_dir"
+          # Give the new directory the ownership of the moved file
+          if [ "$(id -u)" -eq 0 ]; then
+            # shellcheck disable=SC2012 # stat is not portable
+            chown -R "$(ls -ld "$2" | awk '{print $3 ":" $4}')" "$oh_dir"
+          fi
+        fi
+        mv "$2" "$3"
+      fi
+      ;;
+    'REPLACE')
+      # Avoid error if file does not exist
+      if [ -f "$4" ]; then
+        echo "  Replacing: String $2 to $3 in file $4"
+        sed -i'.bak' -e "s:$2:$3:g" "$4"
+      fi
+      ;;
+    'NOTE') oh_note "$2" ;;
+    'ALERT') oh_alert "$2" ;;
+    *) echo "  Unknown update task: $oh_line" >&2 ;;
+  esac
+)
+
+# Runs the tasks of a section of update.lst for all versions newer than the installed version.
+#   oh_run_tasks <update.lst> <MSG|PRE|POST> <installed version> <message>
+oh_run_tasks() {
+  oh_section=$2
+  oh_installed=$(oh_installed_version_number "$3")
+  oh_message=$4
+  oh_in_section=false
+  oh_in_new_version=false
+
+  while IFS= read -r oh_task || [ -n "$oh_task" ]; do
+    case $oh_task in
+      '') ;;
+      # Flag to run the relevant [[section]] only.
+      "[[$oh_section]]") oh_in_section=true ;;
+      # Stop reading the file if another [[section]] starts.
+      '[['*']]')
+        if $oh_in_section; then
+          break
+        fi
+        ;;
+      # Detect the [version] and run its tasks if it is newer than the installed version.
+      '['*'.'*'.'*']')
+        if $oh_in_section; then
+          oh_task_version=${oh_task#"["}
+          oh_task_version=${oh_task_version%"]"}
+          if [ "$oh_installed" -lt "$(oh_version_number "$oh_task_version")" ]; then
+            oh_in_new_version=true
+            echo ""
+            echo "$oh_message $oh_task_version:"
+          else
+            oh_in_new_version=false
+          fi
+        fi
+        ;;
+      *)
+        if $oh_in_section && $oh_in_new_version; then
+          oh_run_task "$oh_task"
+        fi
+        ;;
+    esac
+  done < "$1"
+}
+
+# Copies the system files listed in userdata_sysfiles.lst from the given directory to the userdata etc directory.
+#   oh_update_system_files <userdata_sysfiles.lst> <directory with the new system files>
+oh_update_system_files() {
+  oh_status=0
+  while IFS= read -r oh_file || [ -n "$oh_file" ]; do
+    if [ -n "$oh_file" ] && [ -f "$2/$oh_file" ]; then
+      if ! mkdir -p "$(dirname "$OPENHAB_USERDATA/etc/$oh_file")" ||
+        ! cp "$2/$oh_file" "$OPENHAB_USERDATA/etc/$oh_file"; then
+        oh_status=1
+      fi
+    fi
+  done < "$1"
+  return $oh_status
+}
+
+# Copies the files of the given directory that do not exist yet to the target directory,
+# like extracting the new version without replacing existing files.
+#   oh_install_missing_files <directory of the new version> <target directory>
+oh_install_missing_files() {
+  [ -d "$1" ] || return 1
+  (cd "$1" && find . ! -type d) | while IFS= read -r oh_file; do
+    oh_file=${oh_file#./}
+    if [ ! -e "$2/$oh_file" ] && [ ! -L "$2/$oh_file" ]; then
+      if ! mkdir -p "$(dirname "$2/$oh_file")" || ! cp -p "$1/$oh_file" "$2/$oh_file"; then
+        exit 1
+      fi
+    fi
+  done
+}
+
+# Clears the caches, which is necessary on update.
+oh_clear_cache() {
+  rm -rf "${OPENHAB_USERDATA:?}/cache" "${OPENHAB_USERDATA:?}/tmp" "${OPENHAB_USERDATA:?}/marketplace"
+}
+
+# Runs the JSON database upgrade tool and returns its exit status.
+#   oh_run_upgradetool <upgradetool.jar>
+oh_run_upgradetool() {
+  if [ -n "${JAVA_HOME:-}" ]; then
+    oh_java=$JAVA_HOME/bin/java
+  else
+    oh_java=java
+  fi
+  OPENHAB_USERDATA=$OPENHAB_USERDATA OPENHAB_CONF=$OPENHAB_CONF "$oh_java" -jar "$1"
+}
