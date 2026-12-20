@@ -58,8 +58,6 @@
                 <exclude>system/org/ops4j/pax/logging/pax-logging-logback/**</exclude>
                 <!-- copied to lib/boot, provided scope makes karaf-maven-plugin also add it to system -->
                 <exclude>system/org/openhab/osgiify/com.io7m.flannel.core/**</exclude>
-                <!-- unused, replaced by a later version in src/main/karaf/org.apache.karaf.features.xml -->
-                <exclude>system/org/apache/felix/org.apache.felix.fileinstall/3.7.4/**</exclude>
             </excludes>
             <!-- specifically fixes https://github.com/openhab/openhab-distro/issues/503 -->
             <fileMode>0644</fileMode>
