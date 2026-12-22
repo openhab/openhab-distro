@@ -213,6 +213,7 @@ ALERT;Piper TTS Voice: Voice UIDs now contain the model quality. You need to set
 ALERT;Teleinfo Binding : This binding has been rewritten to support the D2L ERL dongle. As a result, channels and channel types have changed, so you may need to recreate your Things and update your configuration.
 
 [5.3.0]
+ALERT;CORE: Timestamped persistence writes now reject states whose types the Item does not accept. When persisting a Dimmer value, pass a PercentType instead of a plain DecimalType.
 ALERT;CORE: openHAB now runs on Apache Karaf 4.5, Jetty 12 and Jersey 3 (Jakarta EE 10). Add-ons that are not part of the official distribution and were built for openHAB 5.2 or earlier (javax.servlet, javax.ws.rs, Jetty 9) need a version built for openHAB 5.3.
 ALERT;CORE: DSL sitemap rule conditions with item name and argument, but no operator require a blank or == between item name and argument to avoid ambiguity, an argument starting with - with no blank between item name and argument was accepted before
 ALERT;CORE: Sitemap proxy: The proxy is now restricted to hosts listed in the new "allowedHosts" setting of the Sitemap configuration (empty by default). Add the hosts of the proxied content (e.g. cameras, external widgets) to keep it working
