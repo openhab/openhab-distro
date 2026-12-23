@@ -2,6 +2,75 @@ import groovy.json.*
 import java.util.regex.Pattern
 import java.util.regex.Matcher
 
+// Sends a GET request to the GitHub API and returns the parsed JSON response
+def callGitHub(String url) {
+  try {
+    def conn = new URL(url).openConnection()
+    conn.setRequestProperty('User-Agent', 'openhab-release-bot')
+    conn.setRequestProperty('Accept', 'application/vnd.github+json')
+    def token = System.getenv('GITHUB_TOKEN')
+    if (token) {
+      conn.setRequestProperty('Authorization', "Bearer ${token}")
+      conn.setRequestProperty('X-GitHub-Api-Version', '2022-11-28')
+    }
+    conn.connectTimeout = 15000
+    conn.readTimeout = 60000
+    return new JsonSlurper().parseText(conn.inputStream.getText('UTF-8'))
+  } catch (Exception e) {
+    throw new GradleException("HTTP request to GitHub failed: ${e.message}")
+  }
+}
+
+// Reads a template from the release-notes folder and replaces its @placeholders@
+def readTemplate(String name, Map<String, String> values) {
+  def text = file("release-notes/${name}").getText("UTF-8")
+  values.each { key, value -> text = text.replace("@${key}@", value) }
+  return text
+}
+
+// Returns the lines of a "Security" section with all published advisories that are fixed in the given version
+def securityAdvisories(String version) {
+  def severities = ["critical", "high", "medium", "low"]
+  def advisories = ["openhab-core", "openhab-addons", "openhab-webui", "openhab-distro"].collectMany { repoName ->
+    callGitHub("https://api.github.com/repos/openhab/${repoName}/security-advisories?state=published&per_page=100")
+  }
+  return advisories.findAll { advisory -> advisory.vulnerabilities.any { it.patched_versions == version } }
+    .sort { severities.indexOf(it.severity) }
+    .collect { "* ${it.severity?.capitalize()}: [${it.ghsa_id}](${it.html_url}) ${it.summary.trim()}" }
+}
+
+// Converts the alerts of the given version in update.lst to a list of breaking changes
+def breakingChanges(String version) {
+  def changes = [:]
+  def inSection = false
+  file("../distributions/openhab/src/main/resources/bin/update.lst").eachLine("UTF-8") { line ->
+    if (line.startsWith("[")) {
+      inSection = line.trim() == "[${version}]"
+    } else if (inSection && line.startsWith("ALERT;")) {
+      def (name, text) = line.substring("ALERT;".length()).split(":", 2)*.trim()
+      // Placeholders like <thing-id> would be treated as HTML
+      changes.get(name, []) << text.replace("<", "&lt;")
+    }
+  }
+
+  def result = ""
+  def coreChanges = changes.remove("CORE")
+  if (coreChanges) {
+    result += "#### Changes in Core\n\n" + coreChanges.collect { "- ${it}\n" }.join() + "\n"
+  }
+  def uiChanges = changes.remove("Main UI")
+  if (uiChanges) {
+    result += "#### Changes in Main UI\n\n" + uiChanges.collect { "- ${it}\n" }.join() + "\n"
+  }
+  if (changes) {
+    result += "#### Changes in Add-ons\n\n"
+    changes.each { name, texts ->
+      result += "##### ${name}\n" + texts.collect { "- ${it}\n" }.join() + "\n"
+    }
+  }
+  return result
+}
+
 task prepareDirs {
   doLast {
     mkdir 'build'
@@ -42,7 +111,25 @@ task buildChangelog {
     // Detect if this is a milestone release (version follows pattern a.b.c.Mx or a.b.c.RCx)
     def isMilestoneRelease = openHABVersion?.matches(/\d+\.\d+\.\d+\.(M|RC)\d+/)
     
+    // Detect if this is a feature release (version follows pattern a.b.0)
+    def isFeatureRelease = openHABVersion?.matches(/\d+\.\d+\.0/)
+
+    // Pull requests that are already listed in the notes of the patch releases published since fromDate
+    def patchReleases = []
+    def patchReleasePulls = [] as Set
+    if (isFeatureRelease) {
+      patchReleases = callGitHub("https://api.github.com/repos/openhab/openhab-distro/releases?per_page=100").findAll {
+        it.tag_name.matches(/\d+\.\d+\.[1-9]\d*/) && it.published_at > fromDate
+      }.sort { it.published_at }
+      patchReleases.each { release ->
+        (release.body =~ /github\.com\/(openhab\/[\w.-]+\/pull\/\d+)/).each { patchReleasePulls << it[1] }
+      }
+    }
+
     def mergedString = "%20merged:${fromDate}..${toDate}"
+
+    // The GitHub search returns at most 1000 results, so split it into disjoint parts for feature releases
+    def labelFilters = isFeatureRelease ? ["%20label:bug", "%20-label:bug%20label:enhancement", "%20-label:bug%20-label:enhancement"] : [""]
 
     def fullChangeList = []
 
@@ -94,17 +181,19 @@ task buildChangelog {
       if (milestone != "") {milestoneString = "%20milestone:%22${milestone}%22"}
       def orgName = category.orgName
 
-      category.repos.each { repo ->
+      [category.repos, labelFilters].combinations().each { repo, labelFilter ->
 
         def curlURL = ""
         def repoName = repo.name
         def addonName = repo.addonName
         
-        // For milestone releases, don't use backported labels
+        // For milestone and feature releases, don't use backported labels
         // For patch releases, use appropriate backported label
         def labelString = ""
-                
-        if (isMilestoneRelease) {
+
+        if (isFeatureRelease) {
+          labelString = "%20-label:%22regression%22"
+        } else if (isMilestoneRelease) {
           // Milestone release: no backported labels, only exclude regression
           labelString = "%20-label:%22regression%22"
         } else {
@@ -121,32 +210,13 @@ task buildChangelog {
         def pageString = ""
 
         while (searchesLeft > 0) {
-          curlURL = "https://api.github.com/search/issues?q=repo:${orgName}/${repoName}%20is:pr${mergedString}${milestoneString}${labelString}&per_page=100${pageString}"
+          curlURL = "https://api.github.com/search/issues?q=repo:${orgName}/${repoName}%20is:pr${mergedString}${milestoneString}${labelString}${labelFilter}&per_page=100${pageString}"
           print "Parsing: ${orgName}/${repoName} (Milestone ${milestone}, Page ${pageNumber}"
 
-          // Perform HTTP request using native Groovy/Java (no external exec)
-          String curlOutputText = ""
-          try {
-            def conn = new URL(curlURL).openConnection()
-            conn.setRequestProperty('User-Agent', 'openhab-release-bot')
-            conn.setRequestProperty('Accept', 'application/vnd.github+json')
-            def token = System.getenv('GITHUB_TOKEN')
-            if (token) {
-              conn.setRequestProperty('Authorization', "Bearer ${token}")
-              conn.setRequestProperty('X-GitHub-Api-Version', '2022-11-28')
-            }
-            conn.connectTimeout = 15000
-            conn.readTimeout = 60000
-            curlOutputText = conn.inputStream.getText('UTF-8')
-          } catch (Exception e) {
-            throw new GradleException("HTTP request to GitHub failed: ${e.message}")
-          }
+          def searchResults = callGitHub(curlURL)
 
           // Be nice to the API
           Thread.sleep(2000)
-
-          def jsonSlurper = new JsonSlurper()
-          def searchResults = jsonSlurper.parseText(curlOutputText)
 
           searchResults.items.each{pullRequest ->
             def pullTitle = pullRequest.title
@@ -158,6 +228,7 @@ task buildChangelog {
             def docsURL = ""
             def pullType = ""
             def addonType = ""
+            def addonId = ""
 
             // Assign the addon name
             Pattern pattern = Pattern.compile("\\[(.*?)\\](.*)")
@@ -171,6 +242,8 @@ task buildChangelog {
             } else {
               pullAddon = "misc"
             }
+
+            addonId = pullAddon.toLowerCase()
 
             if (repoName == "openhab-core" || repoName == "openhab-distro") {
               pullAddon = "Core"
@@ -213,12 +286,14 @@ task buildChangelog {
                     addonType = Matcher.lastMatcher[0][1].trim().capitalize()
                     if (addonType == "Contribution") { addonType = "Binding" }
                     if (addonType == "Transform") { addonType = "Transformation" }
-                    if ((addonType != "Voice") && (addonType != "Persistence")) {
+                    if (addonType == "Io") {
+                      addonTypeURL = "integrations"
+                    } else if ((addonType != "Voice") && (addonType != "Persistence") && (addonType != "Automation")) {
                       addonTypeURL = (addonType + "s").toLowerCase()
                     } else {
                       addonTypeURL = addonType.toLowerCase()
                     }
-                    docsURL = "https://next.openhab.org/addons/${addonTypeURL}/${pullAddon}/"
+                    docsURL = "https://next.openhab.org/addons/${addonTypeURL}/${addonId}/"
 
                     def url = docsURL.toURL()
                     Pattern htmlPattern = Pattern.compile(".*<title>(.*) - .* \\| openHAB<\\/title>")
@@ -229,6 +304,9 @@ task buildChangelog {
                       }
                     } catch (FileNotFoundException e) {
                       println "  Warning: New contribution PR #${pullNumber} does not have a [name]..."
+                    }
+                    if (isFeatureRelease) {
+                      docsURL = docsURL.replace("https://next.", "https://www.")
                     }
                   }
                   break
@@ -245,11 +323,13 @@ task buildChangelog {
             }
 
             // Add PR to full changelog list
-            if (pullType != "") {
+            def isPatchReleasePull = patchReleasePulls.contains(pullURL - "https://github.com/")
+            if (pullType != "" && !isPatchReleasePull) {
             fullChangeList << [
               "category" : "${pullCategory}",
               "type" : "${pullType}",
               "addon" : "${pullAddon}",
+              "addonId" : "${addonId}",
               "description" : "${pullTitle}",
               "number" : "${pullNumber}",
               "url" : "${pullURL}",
@@ -263,6 +343,9 @@ task buildChangelog {
           if (pageString == "") {
             def resultsFound = searchResults.total_count
             println ", Pull Requests Found: ${resultsFound})"
+            if (resultsFound > 1000) {
+              throw new GradleException("The GitHub search returns at most 1000 of the ${resultsFound} pull requests")
+            }
             if (resultsFound > 100) {
               searchesLeft = Math.ceil(resultsFound/100)
             }
@@ -276,8 +359,41 @@ task buildChangelog {
       }
     }
 
-    // Choose output text based on whether this is a milestone or patch release
-    if (isMilestoneRelease) {
+    // Choose output text based on whether this is a feature, milestone or patch release
+    def templateValues = [version: openHABVersion, minorVersion: openHABVersion.replaceAll(/\.\d+$/, '')]
+    if (isFeatureRelease) {
+      outputText = outputText + readTemplate("introduction.md", templateValues) + "\n"
+
+      def advisories = securityAdvisories(openHABVersion)
+      if (advisories) {
+        outputText = outputText + "<a name=\"security\"></a>\n\n## Security\n\n"
+        outputText = outputText + "This release fixes the following vulnerabilities. Users of earlier versions should upgrade.\n\n"
+        outputText = outputText + advisories.join("\n") + "\n\n"
+      }
+
+      outputText = outputText + "## Relevant Changes\n\n"
+
+      def newAddons = fullChangeList.findAll{it.type == "new"}.sort{it.addon.toLowerCase()}
+      if (newAddons) {
+        outputText = outputText + "<a name=\"newaddons\"></a>\n\n### New Add-ons\n\n"
+        outputText = outputText + "The following add-ons are newly introduced:\n\n"
+        outputText = outputText + "| Add-on | Type | Issue |\n"
+        outputText = outputText + "|-|-|-|\n"
+        newAddons.each {
+          outputText = outputText + "| [**${it.addon}**](${it.docs}) | ${it.class} | [#${it.number}](${it.url}) |\n"
+        }
+        outputText = outputText + "\n"
+
+        // Fixes and enhancements of new add-ons are not relevant, as nobody has used these add-ons before
+        def newAddonIds = newAddons.collect{it.addonId}
+        fullChangeList.removeAll{it.type != "new" && it.category == "add-ons" && newAddonIds.contains(it.addonId)}
+      }
+
+      if (patchReleases) {
+        def releaseLinks = patchReleases.collect{"[${it.tag_name}](${it.html_url})"}.join(", ")
+        outputText = outputText + "The tables below do not repeat the changes that were already published in these patch releases: ${releaseLinks}.\n"
+      }
+    } else if (isMilestoneRelease) {
       // Extract the major.minor version from milestone or RC version
       def baseVersion = openHABVersion.replaceAll(/\.(M|RC)\d+$/, '') // Remove .Mx or .RCx suffix
       def majorMinorVersion = baseVersion.replaceAll(/\.\d+$/, '') // Remove patch version to get major.minor
@@ -303,7 +419,13 @@ task buildChangelog {
       outputText = outputText + "\nThis patch release contains the following bug fixes:\n"
     }
 
-    ["Core", "Add-ons", "UIs"].each {categoryName ->
+    def anchors = ["Core": "core-runtime", "UIs": "uis", "Add-ons": "addons"]
+    def categoryNames = isFeatureRelease ? ["Core", "UIs", "Add-ons"] : ["Core", "Add-ons", "UIs"]
+    categoryNames.each {categoryName ->
+
+      if (isFeatureRelease) {
+        outputText = outputText + "\n<a name=\"${anchors[categoryName]}\"></a>\n"
+      }
 
       if (categoryName == "Core") {
         outputText = outputText + "\n### Runtime\n\n"
@@ -323,6 +445,8 @@ task buildChangelog {
       def previousType = ""
       def previousAddon = ""
       sortedList.each {
+        // Use short relative links for feature releases to stay below the size limit of release notes
+        def link = isFeatureRelease ? it.url.replace("https://github.com/openhab/", "../../../") : it.url
         def addonText = ""
         def typeText = ""
 
@@ -351,13 +475,27 @@ task buildChangelog {
         }
 
         if (categoryName == "Core") {
-          outputText = outputText + "| ${typeText} | [${it.number}](${it.url}) | ${it.description} |\n"
+          outputText = outputText + "| ${typeText} | [${it.number}](${link}) | ${it.description} |\n"
         } else {
-          outputText = outputText + "| ${addonText} | ${typeText} | [${it.number}](${it.url}) | ${it.description} |\n"
+          outputText = outputText + "| ${addonText} | ${typeText} | [${it.number}](${link}) | ${it.description} |\n"
         }
         previousAddon = it.addon.toLowerCase()
         previousType = it.type
       }
+    }
+
+    if (isFeatureRelease) {
+      // Remove the padding of the table cells to stay below the size limit of release notes
+      outputText = outputText.readLines().collect { line ->
+        line.startsWith("| ") ? line.replaceAll(/ *\| */, "|") : line
+      }.join("\n") + "\n"
+
+      outputText = outputText + "\n" + readTemplate("upgrade-process.md", templateValues) + "\n" + breakingChanges(openHABVersion)
+    }
+
+    // GitHub rejects longer release notes
+    if (outputText.length() > 125000) {
+      throw new GradleException("The changelog has ${outputText.length()} characters, but GitHub only accepts 125000")
     }
     stringsFile.text = outputText
   }
