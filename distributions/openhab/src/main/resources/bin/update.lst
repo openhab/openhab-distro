@@ -218,6 +218,7 @@ ALERT;CORE: DSL sitemap rule conditions with item name and argument, but no oper
 ALERT;CORE: Sitemap proxy: The proxy is now restricted to hosts listed in the new "allowedHosts" setting of the Sitemap configuration (empty by default). Add the hosts of the proxied content (e.g. cameras, external widgets) to keep it working
 ALERT;CORE: Trusted networks: The "X-Forwarded-For" header is no longer evaluated. Behind a reverse proxy, do not list the proxy address as a trusted network, as this would trust all of its clients
 ALERT;CORE: OAuth2 authorization: The redirect_uri must now match the origin of openHAB and PKCE (S256) is mandatory. Third-party OAuth2 clients not meeting this can no longer log in
+ALERT;CORE: Sitemap icons: To hide the Item icon in a sitemap, use "icon=none" instead of an empty string. The empty string was previously accepted.
 ALERT;Bluelink Binding: Refresh tokens are no longer supported for the EU region, as new ones can no longer be obtained. Please update the account Thing to use your account email (username) and password.
 ALERT;ChatGPT Binding: apiUrl and modelUrl parameters of the account Thing have been replaced by baseUrl. Whilst backwards compatibility is kept, it is recommended to set baseUrl for all ChatGPT Things and remove apiUrl and modelUrl.
 ALERT;ChatGPT Binding: Every single account Thing now provides a HLI service with a ID of schema "chatgpt:<thing-id>", replacing the single HLI service with "chatgpt" ID. You may need to set your default HLI in the Voice settings again and update your rules and scripts.
