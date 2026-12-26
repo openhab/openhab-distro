@@ -156,7 +156,7 @@ feature.openhab-model-runtime-all: \
 	com.google.guava;version='[33.8.0,33.8.1)',\
 	com.google.guava.failureaccess;version='[1.0.3,1.0.4)',\
 	com.google.inject;version='[7.0.0,7.0.1)',\
-	com.sun.istack.commons-runtime;version='[4.1.2,4.1.3)',\
+	com.sun.istack.commons-runtime;version='[4.1.3,4.1.4)',\
 	com.sun.jna;version='[5.19.1,5.19.2)',\
 	de.focus_shift.jollyday-core;version='[2.24.0,2.24.1)',\
 	de.focus_shift.jollyday-jackson;version='[2.24.0,2.24.1)',\
@@ -173,7 +173,7 @@ feature.openhab-model-runtime-all: \
 	jakarta.servlet-api;version='[6.1.0,6.1.1)',\
 	jakarta.validation.jakarta.validation-api;version='[3.1.0,3.1.1)',\
 	jakarta.ws.rs-api;version='[3.1.0,3.1.1)',\
-	jakarta.xml.bind-api;version='[4.0.5,4.0.6)',\
+	jakarta.xml.bind-api;version='[4.0.6,4.0.7)',\
 	javassist;version='[3.32.0,3.32.1)',\
 	javax.measure.unit-api;version='[2.2.0,2.2.1)',\
 	org.antlr.runtime;version='[3.2.0,3.2.1)',\
@@ -236,9 +236,9 @@ feature.openhab-model-runtime-all: \
 	org.glassfish.hk2.locator;version='[3.1.1,3.1.2)',\
 	org.glassfish.hk2.osgi-resource-locator;version='[1.0.3,1.0.4)',\
 	org.glassfish.hk2.utils;version='[3.1.1,3.1.2)',\
-	org.glassfish.jaxb.core;version='[4.0.9,4.0.10)',\
-	org.glassfish.jaxb.runtime;version='[4.0.9,4.0.10)',\
-	org.glassfish.jaxb.txw2;version='[4.0.9,4.0.10)',\
+	org.glassfish.jaxb.core;version='[4.0.10,4.0.11)',\
+	org.glassfish.jaxb.runtime;version='[4.0.10,4.0.11)',\
+	org.glassfish.jaxb.txw2;version='[4.0.10,4.0.11)',\
 	org.glassfish.jersey.containers.jersey-container-servlet;version='[3.1.12,3.1.13)',\
 	org.glassfish.jersey.containers.jersey-container-servlet-core;version='[3.1.12,3.1.13)',\
 	org.glassfish.jersey.core.jersey-client;version='[3.1.12,3.1.13)',\
