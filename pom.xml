@@ -64,7 +64,7 @@
     <ohc.version>5.4.0-SNAPSHOT</ohc.version>
     <oha.version>5.4.0-SNAPSHOT</oha.version>
 
-    <karaf.version>4.5.0</karaf.version>
+    <karaf.version>4.5.1</karaf.version>
 
     <oh.java.version>21</oh.java.version>
     <maven.compiler.release>${oh.java.version}</maven.compiler.release>
