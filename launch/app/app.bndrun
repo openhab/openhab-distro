@@ -6,9 +6,10 @@
 
 # Start logging first and Pax Web second, independent of their position in the sorted list. The launcher starts all
 # bundles without an explicit start level one level later. Pax Web logs warnings about conflicting servlet mappings
-# if it is started after the openHAB bundles.
+# if it is started after the openHAB bundles. The certificate generator has to create the keystore before Pax Web starts.
 -runbundles+: \
 	org.ops4j.pax.logging.*;startlevel=1,\
+	org.openhab.core.io.jetty.certificate;startlevel=1,\
 	org.ops4j.pax.web.*;startlevel=2
 
 feature.logging: \
@@ -82,6 +83,7 @@ feature.openhab-model-runtime-all: \
 	bnd.identity;id='org.eclipse.osgitech.rest.servlet.whiteboard',\
 	bnd.identity;id='org.eclipse.osgitech.rest.sse',\
 	bnd.identity;id='org.ops4j.pax.web.pax-web-extender-whiteboard',\
+	bnd.identity;id='org.openhab.core.io.jetty.certificate',\
 	bnd.identity;id='org.openhab.core.io.jetty.compression'
 
 -runfw: org.eclipse.osgi
@@ -102,6 +104,12 @@ feature.openhab-model-runtime-all: \
 	felix.cm.dir=${.}/runtime/userdata/config,\
 	org.osgi.framework.bootdelegation="sun.misc",\
 	org.osgi.service.http.port=8080,\
+	org.osgi.service.http.port.secure=8443,\
+	org.osgi.service.http.secure.enabled=true,\
+	jetty.keystore.path=${.}/runtime/userdata/keystore,\
+	org.ops4j.pax.web.config.file=${.}/runtime/jetty.xml,\
+	org.ops4j.pax.web.ssl.keystore=${.}/runtime/userdata/keystore,\
+	org.ops4j.pax.web.ssl.keystore.password=openhab,\
 	osgi.console=,\
 	osgi.console.enable.builtin=false,\
 	org.ops4j.pax.logging.DefaultServiceLog.level=ERROR,\
@@ -276,6 +284,7 @@ feature.openhab-model-runtime-all: \
 	org.openhab.core.io.console.rfc147;version='[5.4.0,5.4.1)',\
 	org.openhab.core.io.http;version='[5.4.0,5.4.1)',\
 	org.openhab.core.io.http.auth;version='[5.4.0,5.4.1)',\
+	org.openhab.core.io.jetty.certificate;version='[5.4.0,5.4.1)';startlevel=1,\
 	org.openhab.core.io.jetty.compression;version='[5.4.0,5.4.1)',\
 	org.openhab.core.io.monitor;version='[5.4.0,5.4.1)',\
 	org.openhab.core.io.net;version='[5.4.0,5.4.1)',\
