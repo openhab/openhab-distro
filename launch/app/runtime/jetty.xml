@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<!DOCTYPE Configure PUBLIC "-//Jetty//Configure//EN" "https://jetty.org/configure_12_0.dtd">
+<Configure id="Server" class="org.eclipse.jetty.server.Server">
+	<New id="httpConfig" class="org.eclipse.jetty.server.HttpConfiguration">
+		<Call name="addCustomizer">
+			<Arg>
+				<New class="org.eclipse.jetty.server.SecureRequestCustomizer">
+					<Set name="sniRequired">false</Set>
+					<Set name="sniHostCheck">false</Set>
+				</New>
+			</Arg>
+		</Call>
+	</New>
+</Configure>
