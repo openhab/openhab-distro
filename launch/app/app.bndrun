@@ -105,6 +105,7 @@ feature.openhab-model-runtime-all: \
 	osgi.console=,\
 	osgi.console.enable.builtin=false,\
 	org.ops4j.pax.logging.DefaultServiceLog.level=ERROR,\
+	org.ops4j.pax.logging.property.file=${.}/runtime/log4j2.xml,\
 	openhab.servicecfg=${.}/runtime/services.cfg,\
 	openhab.runtime=${.}/runtime/runtime,\
 	openhab.conf=${.}/runtime/conf,\
