@@ -1,0 +1,146 @@
+#!/bin/sh
+
+###########################################################################
+# Migrates openHAB's configuration and userdata to the version of this
+# runtime, after the runtime itself has been replaced, e.g. by a package
+# manager. It does not download anything, does not ask questions and does
+# not change file ownership.
+#
+# To update an installation from the zip or tar.gz archive, use the update
+# script instead.
+###########################################################################
+
+usage() {
+  cat <<EOF
+Usage: $0 --dist <dir> [--from <version>] [--conf none|init|dist-new] [--no-upgradetool]
+
+  --dist <dir>       Directory with the default conf and userdata of this version (required)
+  --from <version>   Version to migrate from (default: from userdata/etc/version.properties)
+  --conf <mode>      How to install the default configuration:
+                       none      do not install it (default)
+                       init      copy it if the configuration directory is empty
+                       dist-new  add missing files and install changed files as <file>.dist-new
+  --no-upgradetool   Do not run the JSON database upgrade tool
+
+The update.lst tasks for all versions newer than the installed version are run, the cache
+is cleared, the system files from userdata_sysfiles.lst are updated, the userdata files
+that do not exist yet are added and the JSON database upgrade tool is run.
+On an empty userdata directory, this installs the default userdata.
+
+The directories are taken from OPENHAB_HOME, OPENHAB_RUNTIME, OPENHAB_CONF and
+OPENHAB_USERDATA, which default to the layout of this installation. If JAVA_HOME is set,
+its Java is used to run the upgrade tool.
+
+Exit status: 0 on success, 1 on errors, 2 if the upgrade tool failed.
+EOF
+}
+
+fail() {
+  echo "$1" >&2
+  exit 1
+}
+
+warn() {
+  echo "Warning: $1" >&2
+}
+
+# The update.lst, sysfiles list and upgrade tool of this runtime are used
+DIRNAME=$(cd "$(dirname "$0")" && pwd) || exit 1
+# shellcheck source=update-functions
+. "$DIRNAME/update-functions"
+
+OPENHAB_RUNTIME=${OPENHAB_RUNTIME:-$(cd "$DIRNAME/.." && pwd)}
+OPENHAB_HOME=${OPENHAB_HOME:-$(cd "$OPENHAB_RUNTIME/.." && pwd)}
+OPENHAB_CONF=${OPENHAB_CONF:-$OPENHAB_HOME/conf}
+OPENHAB_USERDATA=${OPENHAB_USERDATA:-$OPENHAB_HOME/userdata}
+
+dist=
+from=
+conf_mode=none
+run_upgradetool=true
+while [ $# -gt 0 ]; do
+  case $1 in
+    --dist) [ $# -ge 2 ] || fail "--dist requires a directory"; dist=$2; shift ;;
+    --from) [ $# -ge 2 ] || fail "--from requires a version"; from=$2; shift ;;
+    --conf) [ $# -ge 2 ] || fail "--conf requires a mode"; conf_mode=$2; shift ;;
+    --no-upgradetool) run_upgradetool=false ;;
+    -h | --help) usage; exit 0 ;;
+    *) usage >&2; exit 1 ;;
+  esac
+  shift
+done
+
+case $conf_mode in
+  none | init | dist-new) ;;
+  *) fail "Unknown configuration mode: $conf_mode" ;;
+esac
+[ -n "$dist" ] || fail "Missing --dist, see --help"
+new_version=$(oh_read_version "$dist/userdata/etc/version.properties")
+[ -n "$new_version" ] || fail "No openHAB version found in $dist/userdata/etc/version.properties"
+
+mkdir -p "$OPENHAB_CONF" "$OPENHAB_USERDATA" || exit 1
+
+is_update=false
+if [ -z "$(ls -A "$OPENHAB_USERDATA")" ]; then
+  echo "Installing openHAB $new_version userdata..."
+else
+  if [ -z "$from" ]; then
+    from=$(oh_read_version "$OPENHAB_USERDATA/etc/version.properties")
+  fi
+  if [ -z "$from" ]; then
+    warn "Installed openHAB version unknown, skipping the update tasks"
+  elif [ "$from" != "$new_version" ]; then
+    is_update=true
+    echo "Updating openHAB userdata from $from to $new_version"
+    oh_run_tasks "$DIRNAME/update.lst" MSG "$from" "Important notes for version"
+    oh_run_tasks "$DIRNAME/update.lst" PRE "$from" "Performing pre-update tasks for version"
+    echo ""
+  fi
+  echo "Clearing cache..."
+  oh_clear_cache
+  echo "Updating system files..."
+  oh_update_system_files "$DIRNAME/userdata_sysfiles.lst" "$dist/userdata/etc" || fail "Failed to update system files"
+fi
+# Like extracting the new version without replacing files, this also adds back the files reset by DEFAULT tasks
+oh_install_missing_files "$dist/userdata" "$OPENHAB_USERDATA" || fail "Failed to install userdata"
+
+case $conf_mode in
+  init)
+    if [ -z "$(ls -A "$OPENHAB_CONF")" ]; then
+      echo "Installing default configuration..."
+      cp -R "$dist/conf/." "$OPENHAB_CONF/" || fail "Failed to copy configuration"
+    fi
+    ;;
+  dist-new)
+    echo "Installing default configuration..."
+    (cd "$dist/conf" && find . ! -type d) | while IFS= read -r file; do
+      default=$dist/conf/${file#./}
+      target=$OPENHAB_CONF/${file#./}
+      if [ -e "$target" ]; then
+        if cmp -s "$default" "$target"; then
+          continue
+        fi
+        warn "Installed new version of file $target as $(basename "$target").dist-new. Please check for changes!"
+        target=$target.dist-new
+      fi
+      if ! mkdir -p "$(dirname "$target")" || ! cp "$default" "$target"; then
+        exit 1
+      fi
+    done || fail "Failed to install configuration"
+    ;;
+esac
+
+if $is_update; then
+  oh_run_tasks "$DIRNAME/update.lst" POST "$from" "Performing post-update tasks for version"
+  echo ""
+fi
+
+if $run_upgradetool && [ -d "$OPENHAB_USERDATA/jsondb" ]; then
+  echo "Starting JSON database update..."
+  if oh_run_upgradetool "$DIRNAME/upgradetool.jar"; then
+    echo "JSON database updated successfully."
+  else
+    warn "Update tool failed, please check the openHAB website (www.openhab.org) for manual update instructions."
+    exit 2
+  fi
+fi
