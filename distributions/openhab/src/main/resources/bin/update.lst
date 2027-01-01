@@ -238,6 +238,9 @@ ALERT;VolvoOnCall Binding: Due to Volvo security changes, this add-on does not w
 ALERT;Xiaomi Wifi devices (Mi IO) Binding: Many channels have been renamed, changed or removed. Items linked to renamed or removed channels must be linked again, and some Items need another Item type. See https://community.openhab.org/t/xiaomi-mi-io-binding-channel-changes-in-openhab-5-3/171131 for the list of changes by device.
 ALERT;Z-Way Binding: This add-on has been removed, as its Z-Way library is not compatible with Jetty 12. Use the Z-Wave binding or the Z-Wave JS binding instead.
 
+[5.3.1]
+ALERT;Amazon Echo Control Binding: The 'lowBattery' channel of smart home devices was inverted if Amazon reports a battery state. It is now ON for a low battery. Adjust rules that inverted the value. The 'colorTemperatureInKelvin' channel now sends its value with the unit Kelvin. Adjust rules that use the number of an Item without the metadata 'unit="K"'.
+
 [[PRE]]
 [2.2.0]
 DEFAULT;$OPENHAB_USERDATA/etc/org.ops4j.pax.logging.cfg
