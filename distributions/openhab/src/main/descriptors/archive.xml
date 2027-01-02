@@ -61,6 +61,8 @@
                 <!-- unused, replaced by a later version in src/main/karaf/org.apache.karaf.features.xml -->
                 <exclude>system/org/apache/felix/org.apache.felix.fileinstall/3.7.4/**</exclude>
                 <exclude>system/org/apache/sshd/sshd-osgi/2.20.1/**</exclude>
+                <exclude>system/org/apache/sshd/sshd-scp/2.20.1/**</exclude>
+                <exclude>system/org/apache/sshd/sshd-sftp/2.20.1/**</exclude>
             </excludes>
             <!-- specifically fixes https://github.com/openhab/openhab-distro/issues/503 -->
             <fileMode>0644</fileMode>
