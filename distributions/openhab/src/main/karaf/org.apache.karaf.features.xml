@@ -13,5 +13,9 @@
       Remove once Karaf is upgraded to a release with FileInstall 3.7.6 or later. -->
     <bundle originalUri="mvn:org.apache.felix/org.apache.felix.fileinstall/3.7.4"
       replacement="mvn:org.apache.felix/org.apache.felix.fileinstall/3.7.6" mode="maven"/>
+    <!-- Karaf 4.5.0 ships sshd-osgi 2.20.1 (sshd.version), override it with 2.21.0.
+      Remove once Karaf is upgraded to a release with sshd 2.21.0 or later. -->
+    <bundle originalUri="mvn:org.apache.sshd/sshd-osgi/2.20.1"
+      replacement="mvn:org.apache.sshd/sshd-osgi/2.21.0" mode="maven"/>
   </bundleReplacements>
 </featuresProcessing>
